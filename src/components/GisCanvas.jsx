@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, Fragment } from "react";
 import { A, Icon } from "../assets.jsx";
 import NodePicker from "./NodePicker.jsx";
 import ReachPicker from "./ReachPicker.jsx";
@@ -849,6 +849,12 @@ export default function GisCanvas({
         : [...selectedPolyVertices, { polyId, ring, vIdx }]
       : [{ polyId, ring, vIdx }]);
   };
+  // Small sequential vertex number beside a point ("draw by numbers").
+  const vertexLabel = (x, y, n) => (
+    <text x={x + 8} y={y + 12} fontSize={10} fontWeight={600} fill="var(--orange-900)"
+      stroke="var(--surface-1)" strokeWidth={3} paintOrder="stroke"
+      style={{ pointerEvents: "none", userSelect: "none" }}>{n}</text>
+  );
   const polyBodyDown = (e, polyId) => {
     // Ctrl/Cmd held over an armed edit tool: plain select, no vertex/move edits.
     if (cursorSelectMode) {
@@ -3479,8 +3485,8 @@ useEffect(() => {
                         : polySubTool === "moveVertex" || polySubTool === "addVertex" || polySubTool === "pen" ? "grab"
                           : polySubTool === "deleteVertex" ? "pointer" : "default";
                       return (
+                        <Fragment key={v.id}>
                         <circle
-                          key={v.id}
                           cx={sp.x} cy={sp.y} r={isHoverTarget ? 6 : 5}
                           fill={vSel ? "var(--node-selected-fill)" : isHoverTarget ? "var(--red-700)" : "var(--orange-600)"}
                           stroke={vSel ? "var(--node-selected-border)" : isHoverTarget ? "var(--red-700)" : "var(--orange-900)"}
@@ -3490,6 +3496,8 @@ useEffect(() => {
                           onMouseEnter={vertexInteractive ? () => { if (polySubTool === "addVertex" || polySubTool === "deleteVertex") setHoveredPolyVertex({ polyId: poly.id, ring, vIdx: i }); } : undefined}
                           onMouseLeave={vertexInteractive ? () => setHoveredPolyVertex((h) => (h && h.polyId === poly.id && h.ring === ring && h.vIdx === i ? null : h)) : undefined}
                         />
+                        {vertexLabel(sp.x, sp.y, i + 1)}
+                        </Fragment>
                       );
                     }))}
                   {inspectable && isSel && (
@@ -3514,7 +3522,12 @@ useEffect(() => {
                     <line x1={screenPts[screenPts.length - 1].x} y1={screenPts[screenPts.length - 1].y} x2={cursorScreen.x} y2={cursorScreen.y}
                       stroke="var(--orange-900)" strokeWidth={1.5} strokeDasharray="4 3" />
                   )}
-                  {screenPts.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r={4} fill="var(--orange-600)" />)}
+                  {screenPts.map((s, i) => (
+                    <Fragment key={i}>
+                      <circle cx={s.x} cy={s.y} r={4} fill="var(--orange-600)" />
+                      {vertexLabel(s.x, s.y, i + 1)}
+                    </Fragment>
+                  ))}
                 </g>
               );
             })()}
