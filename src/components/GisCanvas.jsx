@@ -535,9 +535,25 @@ export default function GisCanvas({
   // EditToolbar so its buttons reflect real state instead of being
   // decorative. Undo/redo is a plain snapshot stack — simple and correct
   // at this data scale (a handful of polygons, not thousands).
-  const [polySubTool, setPolySubTool] = useState(null); // "pen" | "addVertex" | "movePolygon" | "viewAttribute" | null
+  const [armedSubTool, setPolySubTool] = useState(null); // "pen" | "addVertex" | "movePolygon" | "viewAttribute" | null
+  // Holding Ctrl/Cmd temporarily swaps the armed edit tool for plain cursor
+  // select, so a shape can be picked without e.g. adding a vertex.
+  const [modHeld, setModHeld] = useState(false);
+  useEffect(() => {
+    const sync = (e) => setModHeld(e.ctrlKey || e.metaKey);
+    const clear = () => setModHeld(false);
+    window.addEventListener("keydown", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
   const [snapOn, setSnapOn] = useState(true);
   const [drawPoly, setDrawPoly] = useState(null); // { points: [{x,y}], cursor } — in-progress new polygon
+  const polySubTool = modHeld && liveEdit && !drawPoly ? null : armedSubTool;
   const [polyDrag, setPolyDrag] = useState(null); // { type: "vertex", polyId, ring, vIdx, ox, oy } | { type: "polygon", polyId, sx, sy, origPoints, origHoles } | { type: "polygon-group", polyIds, sx, sy, origById: Map(id -> {points, holes}) }
   const [selectedPolyId, setSelectedPolyId] = useState(null);
   // Multi-select for the rail's Select/Group-select tools (marquee'd or
@@ -567,7 +583,7 @@ export default function GisCanvas({
   // shapes that paint on top of the polygon layer, so without this they'd
   // silently swallow clicks/drags meant for polygons underneath (a real bug:
   // dragging "through" a node used to drag the node instead of the polygon).
-  const networkReadOnly = liveEdit && !!polySubTool;
+  const networkReadOnly = liveEdit && !!armedSubTool;
 
   const pushPolyHistory = () => { setPolyPast((p) => [...p, polygons]); setPolyFuture([]); };
   const undoPoly = () => {
@@ -817,7 +833,27 @@ export default function GisCanvas({
       setHoveredPolyVertex(null);
     }
   };
+  // Ctrl/Cmd-held select: pick a vertex (Shift adds to the group) without dragging it.
+  const vertexSelectDown = (e, polyId, ring, vIdx) => {
+    e.stopPropagation();
+    const already = isVertexSelected(polyId, ring, vIdx);
+    setSelectedPolyId(polyId);
+    setSelectedPolyIds([polyId]);
+    setSelectedPolyVertices(e.shiftKey
+      ? already
+        ? selectedPolyVertices.filter((t) => !(t.polyId === polyId && t.ring === ring && t.vIdx === vIdx))
+        : [...selectedPolyVertices, { polyId, ring, vIdx }]
+      : [{ polyId, ring, vIdx }]);
+  };
   const polyBodyDown = (e, polyId) => {
+    // Ctrl/Cmd held over an armed edit tool: plain select, no vertex/move edits.
+    if (modHeld && armedSubTool && liveEdit) {
+      e.stopPropagation();
+      setSelectedPolyIds([polyId]);
+      setSelectedPolyId(polyId);
+      setSelectedPolyVertices([]);
+      return;
+    }
     // No EditToolbar sub-tool armed — the rail's own Group-select tool can
     // still grab and drag a shape directly (click-drag to move like it
     // would a network node), same as marquee-then-move-as-a-group.
@@ -3405,6 +3441,7 @@ useEffect(() => {
               const railSelectable = liveEdit && !polySubTool && activeTool === 1;
               const movable = liveEdit && (dragShape || railSelectable);
               const inspectable = liveEdit && polySubTool === "viewAttribute";
+              const ctrlSelect = liveEdit && modHeld && !!armedSubTool && !drawPoly;
               const color = layerById(poly.layerId)?.color || "var(--orange-900)";
               const layerOpacity = (layerById(poly.layerId)?.opacity ?? 100) / 100;
               return (
@@ -3418,7 +3455,7 @@ useEffect(() => {
                     strokeOpacity={layerOpacity}
                     strokeWidth={isSel ? 2.5 : 1.5}
                     style={{
-                      pointerEvents: liveEdit && (shapeToolActive || railSelectable) || inspectable ? "all" : "none",
+                      pointerEvents: liveEdit && (shapeToolActive || railSelectable || ctrlSelect) || inspectable ? "all" : "none",
                       cursor: movable
                         ? (polyDrag?.type === "polygon" || polyDrag?.type === "polygon-group" || polyDrag?.type === "rotate" ? "grabbing" : "grab")
                         : liveEdit && clickShape ? "pointer"
@@ -3426,10 +3463,10 @@ useEffect(() => {
                     }}
                     onMouseDown={(e) => polyBodyDown(e, poly.id)}
                   />
-                  {liveEdit && (PEN_MODES.has(polySubTool) || vertexInteractive || shapeToolActive) &&
+                  {liveEdit && (PEN_MODES.has(polySubTool) || vertexInteractive || shapeToolActive || ctrlSelect) &&
                     ringsData.flatMap(({ ring, pts, screen }) => screen.map((sp, i) => {
                       const v = pts[i];
-                      const vSel = (vertexInteractive || polySubTool === "pen") && isVertexSelected(poly.id, ring, i);
+                      const vSel = (vertexInteractive || ctrlSelect || polySubTool === "pen") && isVertexSelected(poly.id, ring, i);
                       const isHoverTarget = (polySubTool === "addVertex" || polySubTool === "deleteVertex")
                         && hoveredPolyVertex?.polyId === poly.id && hoveredPolyVertex?.ring === ring && hoveredPolyVertex?.vIdx === i;
                       const cursor = polyDrag?.type === "vertex" && polyDrag.targets.some((t) => t.polyId === poly.id && t.ring === ring && t.vIdx === i)
@@ -3443,8 +3480,8 @@ useEffect(() => {
                           fill={vSel ? "var(--node-selected-fill)" : isHoverTarget ? "var(--red-700)" : "var(--orange-600)"}
                           stroke={vSel ? "var(--node-selected-border)" : isHoverTarget ? "var(--red-700)" : "var(--orange-900)"}
                           strokeWidth={1.5}
-                          style={{ pointerEvents: vertexInteractive ? "all" : "none", cursor }}
-                          onMouseDown={vertexInteractive ? (e) => vertexMouseDown(e, poly.id, ring, i) : undefined}
+                          style={{ pointerEvents: vertexInteractive || ctrlSelect ? "all" : "none", cursor }}
+                          onMouseDown={vertexInteractive ? (e) => vertexMouseDown(e, poly.id, ring, i) : ctrlSelect ? (e) => vertexSelectDown(e, poly.id, ring, i) : undefined}
                           onMouseEnter={vertexInteractive ? () => { if (polySubTool === "addVertex" || polySubTool === "deleteVertex") setHoveredPolyVertex({ polyId: poly.id, ring, vIdx: i }); } : undefined}
                           onMouseLeave={vertexInteractive ? () => setHoveredPolyVertex((h) => (h && h.polyId === poly.id && h.ring === ring && h.vIdx === i ? null : h)) : undefined}
                         />
@@ -5051,7 +5088,7 @@ useEffect(() => {
         {liveEdit && (
           <EditToolbar
             dirty={editDirty} setDirty={setEditDirty}
-            subTool={polySubTool} setSubTool={setPolySubTool}
+            subTool={armedSubTool} setSubTool={setPolySubTool}
             snapOn={snapOn} setSnapOn={setSnapOn}
             onUndo={undoPoly} onRedo={redoPoly}
             canUndo={polyPast.length > 0} canRedo={polyFuture.length > 0}
