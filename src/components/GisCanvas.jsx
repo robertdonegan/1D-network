@@ -554,6 +554,10 @@ export default function GisCanvas({
   const [snapOn, setSnapOn] = useState(true);
   const [drawPoly, setDrawPoly] = useState(null); // { points: [{x,y}], cursor } — in-progress new polygon
   const polySubTool = modHeld && liveEdit && !drawPoly ? null : armedSubTool;
+  // Cursor-select behaviour in Live Edit: shapes and vertices are clickable
+  // for selection only — either Ctrl/Cmd over an armed edit tool, or the
+  // rail's Cursor tool picked manually with no edit tool armed.
+  const cursorSelectMode = liveEdit && !drawPoly && (armedSubTool ? modHeld : activeTool === 0);
   const [polyDrag, setPolyDrag] = useState(null); // { type: "vertex", polyId, ring, vIdx, ox, oy } | { type: "polygon", polyId, sx, sy, origPoints, origHoles } | { type: "polygon-group", polyIds, sx, sy, origById: Map(id -> {points, holes}) }
   const [selectedPolyId, setSelectedPolyId] = useState(null);
   // Multi-select for the rail's Select/Group-select tools (marquee'd or
@@ -847,7 +851,7 @@ export default function GisCanvas({
   };
   const polyBodyDown = (e, polyId) => {
     // Ctrl/Cmd held over an armed edit tool: plain select, no vertex/move edits.
-    if (modHeld && armedSubTool && liveEdit) {
+    if (cursorSelectMode) {
       e.stopPropagation();
       setSelectedPolyIds([polyId]);
       setSelectedPolyId(polyId);
@@ -3105,7 +3109,8 @@ useEffect(() => {
             // rail's own activeTool highlight goes quiet — two things
             // showing "active" at once (the rail slot AND the edit
             // toolbar's tool) reads as ambiguous about what's selected.
-            const showActive = activeTool === i && !polySubTool;
+            const ctrlSwap = liveEdit && modHeld && !!armedSubTool && !drawPoly;
+            const showActive = ctrlSwap ? i === 0 : activeTool === i && !polySubTool;
             const icon = editActive
               ? A.editStop
               : i === 1
@@ -3441,7 +3446,7 @@ useEffect(() => {
               const railSelectable = liveEdit && !polySubTool && activeTool === 1;
               const movable = liveEdit && (dragShape || railSelectable);
               const inspectable = liveEdit && polySubTool === "viewAttribute";
-              const ctrlSelect = liveEdit && modHeld && !!armedSubTool && !drawPoly;
+              const ctrlSelect = cursorSelectMode;
               const color = layerById(poly.layerId)?.color || "var(--orange-900)";
               const layerOpacity = (layerById(poly.layerId)?.opacity ?? 100) / 100;
               return (
@@ -5088,7 +5093,7 @@ useEffect(() => {
         {liveEdit && (
           <EditToolbar
             dirty={editDirty} setDirty={setEditDirty}
-            subTool={armedSubTool} setSubTool={setPolySubTool}
+            subTool={polySubTool} setSubTool={setPolySubTool}
             snapOn={snapOn} setSnapOn={setSnapOn}
             onUndo={undoPoly} onRedo={redoPoly}
             canUndo={polyPast.length > 0} canRedo={polyFuture.length > 0}
