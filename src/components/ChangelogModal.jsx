@@ -15,6 +15,7 @@ const CHANGELOG = [
   {
     area: "Icons & panel switcher",
     items: [
+      { tag: "New", text: "The browser tab now shows the Flood Icons mono \"network\" icon as its favicon, matching the other Flood tools (it switches to a light version in dark mode)." },
       { tag: "Improved", text: "The Minimise and Dock window-title-bar buttons now use the official mono-line Flood Icons, so they match the dock-window glyph instead of the old mismatched artwork." },
       { tag: "Fixed", text: "The dock-window icon in the title bars (1D Weir unit, Long Section) was left with raw merge-conflict text in its SVG file, so it rendered distorted — it's now the correct mono dock-window Flood Icon." },
       { tag: "Improved", text: "The play/pause icons in the Global Animator transport bar are now brand blue too, matching the other Flood Icons." },
